@@ -49,6 +49,7 @@ def settings():
         "nv_url": (own.get("NVIDIA_BASE_URL") or sla.get("SLA_NVIDIA_BASE_URL") or "https://integrate.api.nvidia.com/v1").rstrip("/"),
         "nv_key": nv_key,
         "nv_models": [nv_main] + [m.strip() for m in nv_backup.split(",") if m.strip()],
+        "nv_vision": [m.strip() for m in (own.get("NVIDIA_VISION_MODELS") or "nvidia/nemotron-3.5-super-vl-120b-a12b,moonshotai/kimi-k3.1-pro").split(",") if m.strip()],
         "or_key": own.get("OPENROUTER_API_KEY", ""),
         "or_model": own.get("OPENROUTER_MODEL", "openrouter/auto"),
     }
@@ -85,7 +86,9 @@ def ask(provider, model, messages):
     if not s["nv_key"]:
         raise RuntimeError("No NVIDIA key found (.env NVIDIA_API_KEY, or SLA_Local_AI .env).")
     errors = []
-    for m in ([model] if model else []) + [x for x in s["nv_models"] if x != model]:
+    vision = any(isinstance(m.get("content"), list) and any(p.get("type") == "image_url" for p in m["content"]) for m in messages)
+    order = s["nv_vision"] if vision else ([model] if model else []) + [x for x in s["nv_models"] if x != model]
+    for m in order:
         body = {"model": m, "messages": messages, "temperature": 0.7, "top_p": 0.9, "max_tokens": 2000}
         if "nemotron" in m:
             body["chat_template_kwargs"] = {"enable_thinking": False}

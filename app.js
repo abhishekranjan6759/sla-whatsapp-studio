@@ -373,6 +373,40 @@
 
   /* ---------- Ask anything (AI chat) ---------- */
   var chat = store.get('chat', []), chatBusy = false;
+  var pending = [];      // images waiting to be sent: { full, thumb }
+  var fullImgs = {};     // chat index -> full-size images (memory only; the chat history keeps small thumbnails)
+  function shrink(file, max, q) {
+    return new Promise(function (ok, fail) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', q));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); fail(new Error('Not an image')); };
+      img.src = url;
+    });
+  }
+  function addImages(files) {
+    files = Array.prototype.filter.call(files || [], function (f) { return /^image\//.test(f.type); });
+    if (!files.length) return false;
+    files.slice(0, 4 - pending.length).forEach(function (f) {
+      Promise.all([shrink(f, 1280, 0.82), shrink(f, 320, 0.7)]).then(function (r) {
+        if (pending.length >= 4) return;
+        pending.push({ full: r[0], thumb: r[1] }); renderChat();
+      }).catch(function () { toast('Could not read that image'); });
+    });
+    if (pending.length + files.length > 4) toast('Up to 4 images at a time');
+    return true;
+  }
+  function saveChat() {
+    try { store.set('chat', chat); }
+    catch (e) {   // browser storage full: drop old thumbnails, keep the text
+      chat.forEach(function (m, i) { if (i < chat.length - 2) delete m.images; });
+      try { store.set('chat', chat); } catch (e2) { /* still full: keep in memory only */ }
+    }
+  }
   var IDEAS = ['Explain the Feynman technique in simple words', 'Give me 5 fun memory games for children aged 8 to 12',
     'Write a short Instagram caption about smart revision', 'How can a student stay focused while studying at home?',
     'Translate into Hindi: "See you in class at 7 PM"', 'Make a 7-day study timetable for exam revision'];
@@ -395,14 +429,17 @@
     $('#title').textContent = '🤖 Ask anything';
     $('#daybar').hidden = true;
     var log = chat.length ? chat.map(function (m, i) {
-      return '<div class="msg ' + (m.role === 'user' ? 'me' : 'bot' + (m.error ? ' err' : '')) + '"><div class="txt">' + (m.role === 'user' ? esc(m.content) : mdHtml(m.content)) + '</div>' +
+      var imgs = m.images && m.images.length ? '<div class="imgs">' + m.images.map(function (u) { return '<img src="' + u + '" alt="image">'; }).join('') + '</div>' : '';
+      return '<div class="msg ' + (m.role === 'user' ? 'me' : 'bot' + (m.error ? ' err' : '')) + '">' + imgs + (m.content || !imgs ? '<div class="txt">' + (m.role === 'user' ? esc(m.content) : mdHtml(m.content)) + '</div>' : '') +
         (m.role !== 'user' && !m.error ? '<div class="meta">' + esc(m.model || '') + ' <button class="link" data-copy-msg="' + i + '">📋 Copy</button></div>' : '') + '</div>';
-    }).join('') : '<div class="chat-empty"><p>Ask me anything: ideas, explanations, captions, translations, study tips…</p><div class="chips">' +
+    }).join('') : '<div class="chat-empty"><p>Ask me anything: ideas, explanations, captions, translations, study tips…<br>📎 You can also paste (Ctrl+V), drop or attach an image and ask about it.</p><div class="chips">' +
       IDEAS.map(function (q) { return '<button class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div></div>';
     if (chatBusy) log += '<div class="msg bot"><div class="txt typing"><span></span><span></span><span></span></div></div>';
     var keep = $('#chatInput') ? $('#chatInput').value : '';
     $('#list').innerHTML = '<section class="chat"><div class="chat-log" id="chatLog">' + log + '</div>' +
-      '<div class="chat-in"><textarea id="chatInput" rows="2" placeholder="Ask anything… (Enter to send, Shift+Enter for a new line)"></textarea>' +
+      (pending.length ? '<div class="pending">' + pending.map(function (p, i) { return '<span><img src="' + p.thumb + '" alt=""><button class="rm" data-rm="' + i + '" title="Remove">✕</button></span>'; }).join('') + '</div>' : '') +
+      '<div class="chat-in"><button class="btn attach" id="chatAttach" title="Attach image (or paste with Ctrl+V)">📎</button><input type="file" id="chatFile" accept="image/*" multiple hidden>' +
+      '<textarea id="chatInput" rows="2" placeholder="Ask anything… (Enter to send, Shift+Enter for a new line, Ctrl+V to paste an image)"></textarea>' +
       '<button class="btn primary" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send ➤</button></div>' +
       '<div class="chat-foot"><span class="muted">' + esc(window.SLA_AI.describe().split('.')[0]) + '. Chats are saved in this browser.</span><button class="btn ghost small" id="chatNew">🗑️ New chat</button></div></section>';
     $('#chatInput').value = keep;
@@ -411,17 +448,29 @@
   }
   function sendChat() {
     var q = $('#chatInput').value.trim();
-    if (!q || chatBusy) return;
+    if ((!q && !pending.length) || chatBusy) return;
     $('#chatInput').value = '';
-    chat.push({ role: 'user', content: q });
-    chatBusy = true; store.set('chat', chat); renderChat();
-    var history = chat.filter(function (m) { return !m.error; }).map(function (m) { return { role: m.role, content: m.content }; });
+    var msg = { role: 'user', content: q };
+    if (pending.length) {
+      msg.images = pending.map(function (p) { return p.thumb; });
+      fullImgs[chat.length] = pending.map(function (p) { return p.full; });
+      pending = [];
+    }
+    chat.push(msg);
+    chatBusy = true; saveChat(); renderChat();
+    var history = [];
+    chat.forEach(function (m, i) {
+      if (m.error) return;
+      var h = { role: m.role, content: m.content };
+      if (m.images && m.images.length) h.images = fullImgs[i] || m.images;
+      history.push(h);
+    });
     window.SLA_AI.ask(history).then(function (r) {
       chat.push({ role: 'assistant', content: r.text, model: r.model });
     }).catch(function (err) {
       chat.push({ role: 'assistant', content: '❌ ' + err.message, error: true });
     }).then(function () {
-      chatBusy = false; store.set('chat', chat);
+      chatBusy = false; saveChat();
       if (state.group === 'chat') renderChat();
     });
   }
@@ -434,6 +483,7 @@
     if (b.dataset.day) { state.day = +b.dataset.day; store.set('day', state.day); renderAll(); return; }
     if (b.dataset.ins) { var ta = $('#edText'), p = ta.selectionStart; ta.setRangeText(b.dataset.ins, p, ta.selectionEnd, 'end'); ta.focus(); edPreview(); return; }
     if (b.dataset.ai) { runAI(b.dataset.ai); return; }
+    if (b.dataset.rm != null) { pending.splice(+b.dataset.rm, 1); renderChat(); return; }
     if (b.dataset.ask) { $('#chatInput').value = b.dataset.ask; sendChat(); return; }
     if (b.dataset.copyMsg != null) { copyText(chat[+b.dataset.copyMsg].content).then(function () { toast('Copied ✔'); }); return; }
     var card = b.closest('.card');
@@ -480,7 +530,8 @@
         break;
       case 'importB': $('#importFile').click(); break;
       case 'chatSend': e.preventDefault(); sendChat(); break;
-      case 'chatNew': if (!chat.length || confirm('Start a new chat? This one will be cleared.')) { chat = []; store.set('chat', chat); renderChat(); } break;
+      case 'chatNew': if (!chat.length || confirm('Start a new chat? This one will be cleared.')) { chat = []; fullImgs = {}; pending = []; store.set('chat', chat); renderChat(); } break;
+      case 'chatAttach': $('#chatFile').click(); break;
       case 'resetSent': sent = {}; store.set('sent', sent); renderAll(); toast('All "Sent" ticks cleared'); break;
     }
   });
@@ -496,6 +547,7 @@
     if (e.target.id === 'edText' || e.target.id === 'edDay') edPreview();
   });
   document.addEventListener('change', function (e) {
+    if (e.target.id === 'chatFile') { addImages(e.target.files); e.target.value = ''; return; }
     if (e.target.dataset.sent) { if (e.target.checked) sent[e.target.dataset.sent] = Date.now(); else delete sent[e.target.dataset.sent]; store.set('sent', sent); renderList(); }
     if (e.target.id === 'importFile' && e.target.files[0]) {
       e.target.files[0].text().then(function (txt) {
@@ -508,6 +560,19 @@
       }).catch(function (err) { toast('Could not load: ' + err.message); });
       e.target.value = '';
     }
+  });
+  function chatOpen() { return state.group === 'chat' && !state.query && $$('.modal').every(function (m) { return m.hidden; }); }
+  document.addEventListener('paste', function (e) {
+    if (!chatOpen() || !e.clipboardData) return;
+    var files = Array.prototype.map.call(e.clipboardData.items || [], function (it) { return it.kind === 'file' ? it.getAsFile() : null; }).filter(Boolean);
+    if (addImages(files)) e.preventDefault();
+  });
+  document.addEventListener('dragover', function (e) { if (chatOpen()) { e.preventDefault(); var c = $('.chat'); if (c) c.classList.add('drop'); } });
+  document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) { var c = $('.chat'); if (c) c.classList.remove('drop'); } });
+  document.addEventListener('drop', function (e) {
+    if (!chatOpen()) return;
+    e.preventDefault(); var c = $('.chat'); if (c) c.classList.remove('drop');
+    if (!addImages(e.dataTransfer && e.dataTransfer.files)) toast('Drop an image file');
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeModals();

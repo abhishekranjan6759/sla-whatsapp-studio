@@ -6,6 +6,7 @@
    Vars (wrangler.toml):                ALLOWED_ORIGINS, NVIDIA_MODEL, NVIDIA_BACKUP_MODELS, OPENROUTER_MODEL */
 
 const MAX_CHARS = 14000;
+const MAX_IMAGE = 1500000;   // data URL characters (~1.1 MB image)
 
 export default {
   async fetch(req, env) {
@@ -30,12 +31,27 @@ export default {
     let body;
     try { body = await req.json(); } catch (e) { return json(400, { error: 'Bad request' }); }
     const messages = (Array.isArray(body.messages) ? body.messages : [])
-      .filter((m) => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+      .filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && (typeof m.content === 'string' || Array.isArray(m.content)));
     if (!messages.length) return json(400, { error: 'No message' });
-    if (messages.reduce((n, m) => n + m.content.length, 0) > MAX_CHARS) return json(413, { error: 'Text too long. Shorten it.' });
+    let chars = 0, images = 0;
+    for (const m of messages) {
+      if (typeof m.content === 'string') { chars += m.content.length; continue; }
+      m.content = m.content.filter((p) => p && (p.type === 'text' || p.type === 'image_url'));
+      for (const p of m.content) {
+        if (p.type === 'text') chars += String(p.text || '').length;
+        else {
+          const u = p.image_url && p.image_url.url;
+          if (typeof u !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(u) || u.length > MAX_IMAGE) return json(413, { error: 'Image too big or not supported.' });
+          images++;
+        }
+      }
+    }
+    if (chars > MAX_CHARS) return json(413, { error: 'Text too long. Shorten it.' });
+    if (images > 4) return json(413, { error: 'Up to 4 images at a time.' });
+    body.vision = images > 0;
 
     try {
-      const r = body.provider === 'openrouter' ? await openrouter(env, body.model, messages) : await nvidia(env, body.model, messages);
+      const r = body.provider === 'openrouter' ? await openrouter(env, body.model, messages) : await nvidia(env, body.model, messages, body.vision);
       return json(200, r);
     } catch (e) {
       return json(502, { error: String(e.message || e).slice(0, 300) });
@@ -57,10 +73,12 @@ async function post(url, key, payload, extra) {
   return { text: clean(d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content), model: d.model };
 }
 
-async function nvidia(env, model, messages) {
+async function nvidia(env, model, messages, vision) {
   if (!env.NVIDIA_API_KEY) throw new Error('NVIDIA key is not set on the server.');
-  const list = [model, env.NVIDIA_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b']
-    .concat((env.NVIDIA_BACKUP_MODELS || '').split(',').map((s) => s.trim()))
+  const list = (vision
+    ? [env.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b'].concat((env.NVIDIA_VISION_BACKUP_MODELS || '').split(','))
+    : [model, env.NVIDIA_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b'].concat((env.NVIDIA_BACKUP_MODELS || '').split(',')))
+    .map((s) => (s || '').trim())
     .filter((m, i, a) => m && a.indexOf(m) === i);
   const errors = [];
   for (const m of list) {

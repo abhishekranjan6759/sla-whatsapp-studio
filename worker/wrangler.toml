@@ -8,6 +8,8 @@ ALLOWED_ORIGINS = "https://abhishekranjan6759.github.io,http://127.0.0.1:8787,ht
 NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 NVIDIA_BACKUP_MODELS = "nvidia/nemotron-3.5-lightning-30b-a3b,moonshotai/kimi-k3.1-pro"
 OPENROUTER_MODEL = "openrouter/auto"
+NVIDIA_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+NVIDIA_VISION_BACKUP_MODELS = "moonshotai/kimi-k3.1-pro"
 
 # Secrets (never in this file): NVIDIA_API_KEY, OPENROUTER_API_KEY, STUDIO_PASSWORD
 # Set with:  npx wrangler secret put NVIDIA_API_KEY

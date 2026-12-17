@@ -58,12 +58,20 @@
   // free chat ("Ask anything"): history = [{role:'user'|'assistant', content}]
   var CHAT_SYSTEM = 'You are a helpful, friendly assistant. Answer any question clearly and correctly. Use short paragraphs, ' +
     'bullet points and **bold** where it helps. Reply in the language the user writes in (English, Hindi or Hinglish). If you are not sure, say so.';
+  // history items: { role, content, images?: [dataUrl] }. Only the latest message with images sends them again.
   function ask(history) {
+    var lastImg = -1;
+    history.forEach(function (m, i) { if (m.images && m.images.length) lastImg = i; });
     var keep = [], n = 0;
-    for (var i = history.length - 1; i >= 0; i--) {   // newest first, up to ~10k characters
-      n += history[i].content.length;
+    for (var i = history.length - 1; i >= 0; i--) {   // newest first, up to ~10k characters of text
+      var m = history[i];
+      n += m.content.length;
       if (n > 10000 && keep.length) break;
-      keep.unshift({ role: history[i].role, content: history[i].content.slice(-10000) });
+      var content = m.content.slice(-10000);
+      if (i === lastImg) {
+        content = [{ type: 'text', text: content || 'Please look at this image.' }].concat(m.images.map(function (u) { return { type: 'image_url', image_url: { url: u } }; }));
+      } else if (m.images && m.images.length) content = (content ? content + '\n' : '') + '[image shared earlier]';
+      keep.unshift({ role: m.role, content: content });
     }
     return send([{ role: 'system', content: CHAT_SYSTEM }].concat(keep));
   }
