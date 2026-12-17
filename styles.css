@@ -163,3 +163,15 @@ h3.sub { grid-column: 1 / -1; margin: 10px 0 -4px; font-size: 13px; text-transfo
 .pending .rm { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #111827; color: #fff; font-size: 11px; cursor: pointer; }
 .btn.attach { font-size: 18px; padding: 6px 12px; }
 .chat.drop { outline: 3px dashed var(--green-dk); outline-offset: -6px; }
+
+/* downloadable code blocks and tables in chat answers */
+.filebox { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; white-space: normal; }
+.filebox pre { margin: 0 !important; border-radius: 0 !important; max-height: 380px; }
+.filebar { display: flex; gap: 12px; align-items: center; padding: 6px 10px; background: #eef2ff; font-size: 12.5px; }
+.filebar span { flex: 1; font-weight: 600; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filebar .link { font-size: 12.5px; font-weight: 600; }
+.tablewrap { overflow-x: auto; }
+.filebox table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.filebox th, .filebox td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; white-space: pre-wrap; }
+.filebox th { background: #f8fafc; }
+.msg .meta .link { margin-left: 4px; }

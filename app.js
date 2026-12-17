@@ -410,28 +410,90 @@
   var IDEAS = ['Explain the Feynman technique in simple words', 'Give me 5 fun memory games for children aged 8 to 12',
     'Write a short Instagram caption about smart revision', 'How can a student stay focused while studying at home?',
     'Translate into Hindi: "See you in class at 7 PM"', 'Make a 7-day study timetable for exam revision'];
-  function mdHtml(s) {
-    var parts = String(s).split(/```[a-zA-Z]*\n?/), out = '';
-    parts.forEach(function (p, i) {
-      if (i % 2) { out += '<pre>' + esc(p.replace(/\n$/, '')) + '</pre>'; return; }
-      out += esc(p)
-        .replace(/^#{1,6} +(.+)$/gm, '<b class="h">$1</b>')
-        .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:]|$)/g, '$1<b>$2</b>')
-        .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:]|$)/g, '$1<i>$2</i>')
-        .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-        .replace(/^\s*[-*] +/gm, '• ')
-        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-    });
+  /* answers → text / code / table pieces, so each code block or table can be downloaded as a file */
+  var EXT = { csv: 'csv', tsv: 'tsv', json: 'json', html: 'html', htm: 'html', css: 'css', js: 'js', javascript: 'js', ts: 'ts', typescript: 'ts',
+    python: 'py', py: 'py', markdown: 'md', md: 'md', xml: 'xml', svg: 'svg', sql: 'sql', yaml: 'yaml', yml: 'yaml', bash: 'sh', sh: 'sh',
+    powershell: 'ps1', ps1: 'ps1', bat: 'bat', java: 'java', c: 'c', cpp: 'cpp', php: 'php', txt: 'txt', text: 'txt', plain: 'txt' };
+  var MIME = { csv: 'text/csv', tsv: 'text/tab-separated-values', json: 'application/json', html: 'text/html', svg: 'image/svg+xml', xml: 'application/xml', md: 'text/markdown' };
+  function pieces(s) {
+    var out = [], re = /```([^\n`]*)\n([\s\S]*?)(?:```|$)/g, last = 0, m, n = 0;   // an unclosed block runs to the end
+    function text(t) {   // split out markdown tables (lines starting with |)
+      var lines = t.split('\n'), buf = [], tab = [];
+      function flush() { if (buf.length) { out.push({ type: 'text', v: buf.join('\n') }); buf = []; } }
+      function flushTab() {
+        var rows = tab.filter(function (l) { return !/^\s*\|?[\s:|-]+\|?\s*$/.test(l); })
+          .map(function (l) { return l.trim().replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim().replace(/\*\*/g, ''); }); });
+        if (rows.length > 1) { flush(); out.push({ type: 'table', rows: rows, n: n++ }); } else buf = buf.concat(tab);
+        tab = [];
+      }
+      lines.forEach(function (l) { if (/^\s*\|.*\|\s*$/.test(l)) tab.push(l); else { if (tab.length) flushTab(); buf.push(l); } });
+      if (tab.length) flushTab();
+      flush();
+    }
+    while ((m = re.exec(s))) {
+      text(s.slice(last, m.index));
+      var lang = m[1].trim().toLowerCase(), before = s.slice(Math.max(0, m.index - 240), m.index);
+      var names = before.match(/[\wऀ-ॿ-]+\.(csv|tsv|txt|md|html?|json|py|js|ts|css|xml|svg|sql|ya?ml|sh|ps1|bat)\b/gi);
+      out.push({ type: 'code', lang: lang, v: m[2].replace(/\n$/, ''), name: names ? names[names.length - 1] : '', n: n++ });
+      last = re.lastIndex;
+      if (last >= s.length) break;
+    }
+    text(s.slice(last));
     return out;
+  }
+  function inline(t) {
+    return esc(t)
+      .replace(/^#{1,6} +(.+)$/gm, '<b class="h">$1</b>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:]|$)/g, '$1<b>$2</b>')
+      .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:]|$)/g, '$1<i>$2</i>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/^\s*[-*] +/gm, '• ')
+      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  }
+  function fileOf(p) {
+    if (p.type === 'table') {
+      var csv = p.rows.map(function (r) { return r.map(function (c) { return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
+      return { name: 'table-' + (p.n + 1) + '.csv', text: csv, ext: 'csv' };
+    }
+    var ext = (p.name && p.name.split('.').pop().toLowerCase()) || EXT[p.lang] || 'txt';
+    if (ext === 'htm') ext = 'html';
+    return { name: p.name || 'file-' + (p.n + 1) + '.' + ext, text: p.v, ext: ext };
+  }
+  function download(name, text, ext) {
+    var bom = ext === 'csv' || ext === 'tsv' || ext === 'txt' ? '﻿' : '';   // so Excel / Notepad show Hindi and emojis
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bom + text], { type: (MIME[ext] || (ext === 'doc' ? 'application/msword' : 'text/plain')) + ';charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    toast('Downloaded ' + name);
+  }
+  function mdHtml(s, mi) {
+    return pieces(String(s)).map(function (p) {
+      if (p.type === 'text') return inline(p.v);
+      var f = fileOf(p), bar = mi == null ? '' : '<div class="filebar"><span>📄 ' + esc(f.name) + '</span><button class="link" data-file="' + mi + ':' + p.n + '">⬇️ Download</button>' +
+        '<button class="link" data-copyblock="' + mi + ':' + p.n + '">📋 Copy</button></div>';
+      if (p.type === 'table') {
+        return '<div class="filebox">' + bar + '<div class="tablewrap"><table>' + p.rows.map(function (r, i) {
+          return '<tr>' + r.map(function (c) { return i ? '<td>' + inline(c) + '</td>' : '<th>' + inline(c) + '</th>'; }).join('') + '</tr>';
+        }).join('') + '</table></div></div>';
+      }
+      return '<div class="filebox">' + bar + '<pre>' + esc(p.v) + '</pre></div>';
+    }).join('');
+  }
+  function answerFiles(mi, kind) {
+    var m = chat[mi], stamp = new Date().toISOString().slice(0, 10), base = 'ai-answer-' + stamp;
+    if (kind === 'doc') {
+      download(base + '.doc', '<html><head><meta charset="utf-8"><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;white-space:pre-wrap}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}pre{background:#f3f3f3;padding:8px}</style></head><body>' + mdHtml(m.content) + '</body></html>', 'doc');
+    } else download(base + '.' + kind, m.content, kind);
   }
   function renderChat() {
     $('#title').textContent = '🤖 Ask anything';
     $('#daybar').hidden = true;
     var log = chat.length ? chat.map(function (m, i) {
       var imgs = m.images && m.images.length ? '<div class="imgs">' + m.images.map(function (u) { return '<img src="' + u + '" alt="image">'; }).join('') + '</div>' : '';
-      return '<div class="msg ' + (m.role === 'user' ? 'me' : 'bot' + (m.error ? ' err' : '')) + '">' + imgs + (m.content || !imgs ? '<div class="txt">' + (m.role === 'user' ? esc(m.content) : mdHtml(m.content)) + '</div>' : '') +
-        (m.role !== 'user' && !m.error ? '<div class="meta">' + esc(m.model || '') + ' <button class="link" data-copy-msg="' + i + '">📋 Copy</button></div>' : '') + '</div>';
+      return '<div class="msg ' + (m.role === 'user' ? 'me' : 'bot' + (m.error ? ' err' : '')) + '">' + imgs + (m.content || !imgs ? '<div class="txt">' + (m.role === 'user' ? esc(m.content) : mdHtml(m.content, i)) + '</div>' : '') +
+        (m.role !== 'user' && !m.error ? '<div class="meta">' + esc(m.model || '') + ' <button class="link" data-copy-msg="' + i + '">📋 Copy</button><button class="link" data-ans="' + i + ':txt">⬇️ .txt</button><button class="link" data-ans="' + i + ':doc">⬇️ Word</button><button class="link" data-ans="' + i + ':md">⬇️ .md</button></div>' : '') + '</div>';
     }).join('') : '<div class="chat-empty"><p>Ask me anything: ideas, explanations, captions, translations, study tips…<br>📎 You can also paste (Ctrl+V), drop or attach an image and ask about it.</p><div class="chips">' +
       IDEAS.map(function (q) { return '<button class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div></div>';
     if (chatBusy) log += '<div class="msg bot"><div class="txt typing"><span></span><span></span><span></span></div></div>';
@@ -483,6 +545,12 @@
     if (b.dataset.day) { state.day = +b.dataset.day; store.set('day', state.day); renderAll(); return; }
     if (b.dataset.ins) { var ta = $('#edText'), p = ta.selectionStart; ta.setRangeText(b.dataset.ins, p, ta.selectionEnd, 'end'); ta.focus(); edPreview(); return; }
     if (b.dataset.ai) { runAI(b.dataset.ai); return; }
+    if (b.dataset.file || b.dataset.copyblock) {
+      var ref = (b.dataset.file || b.dataset.copyblock).split(':'), piece = pieces(chat[+ref[0]].content).filter(function (p) { return p.n === +ref[1]; })[0];
+      if (piece) { var fl = fileOf(piece); if (b.dataset.file) download(fl.name, fl.text, fl.ext); else copyText(fl.text).then(function () { toast('Copied ✔'); }); }
+      return;
+    }
+    if (b.dataset.ans) { var a2 = b.dataset.ans.split(':'); answerFiles(+a2[0], a2[1]); return; }
     if (b.dataset.rm != null) { pending.splice(+b.dataset.rm, 1); renderChat(); return; }
     if (b.dataset.ask) { $('#chatInput').value = b.dataset.ask; sendChat(); return; }
     if (b.dataset.copyMsg != null) { copyText(chat[+b.dataset.copyMsg].content).then(function () { toast('Copied ✔'); }); return; }

@@ -57,7 +57,10 @@
 
   // free chat ("Ask anything"): history = [{role:'user'|'assistant', content}]
   var CHAT_SYSTEM = 'You are a helpful, friendly assistant. Answer any question clearly and correctly. Use short paragraphs, ' +
-    'bullet points and **bold** where it helps. Reply in the language the user writes in (English, Hindi or Hinglish). If you are not sure, say so.';
+    'bullet points and **bold** where it helps. Reply in the language the user writes in (English, Hindi or Hinglish). If you are not sure, say so. ' +
+    'You cannot attach or send files and must never pretend to (no fake download links). When the user asks for a file (CSV/Excel, text, HTML, code, etc.), ' +
+    'write the line "Filename: name.ext" and then the COMPLETE file content in ONE fenced code block with the right language (```csv, ```html, ```python …). ' +
+    'Always close the code block with ```. The app shows a Download button on that block. For Excel/spreadsheet requests use CSV and wrap EVERY field in double quotes. For tables in normal answers use markdown tables.';
   // history items: { role, content, images?: [dataUrl] }. Only the latest message with images sends them again.
   function ask(history) {
     var lastImg = -1;
