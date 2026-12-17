@@ -208,7 +208,7 @@
     var all = allTemplates();
     $('#groups').innerHTML = window.SLA_GROUPS.map(function (g) {
       var n = all.filter(function (t) { return g.id === 'hourly' ? t.hourly : t.group === g.id; }).length;
-      return '<button class="grp' + (state.group === g.id && !state.query ? ' on' : '') + '" data-g="' + g.id + '"><span>' + g.icon + '</span>' + esc(g.name) + '<em>' + n + '</em></button>';
+      return '<button class="grp' + (state.group === g.id && !state.query ? ' on' : '') + '" data-g="' + g.id + '"><span>' + g.icon + '</span>' + esc(g.name) + (g.id === 'chat' ? '' : '<em>' + n + '</em>') + '</button>';
     }).join('');
   }
 
@@ -235,6 +235,9 @@
   }
 
   function renderList() {
+    var chatMode = state.group === 'chat' && !state.query;
+    $('#details').hidden = chatMode;
+    if (chatMode) { renderChat(); return; }
     var list = visible(), now = Date.now();
     var g = window.SLA_GROUPS.filter(function (x) { return x.id === state.group; })[0];
     $('#title').textContent = state.query ? 'Search: "' + state.query + '"' : (g ? g.icon + ' ' + g.name : '');
@@ -368,6 +371,61 @@
     });
   }
 
+  /* ---------- Ask anything (AI chat) ---------- */
+  var chat = store.get('chat', []), chatBusy = false;
+  var IDEAS = ['Explain the Feynman technique in simple words', 'Give me 5 fun memory games for children aged 8 to 12',
+    'Write a short Instagram caption about smart revision', 'How can a student stay focused while studying at home?',
+    'Translate into Hindi: "See you in class at 7 PM"', 'Make a 7-day study timetable for exam revision'];
+  function mdHtml(s) {
+    var parts = String(s).split(/```[a-zA-Z]*\n?/), out = '';
+    parts.forEach(function (p, i) {
+      if (i % 2) { out += '<pre>' + esc(p.replace(/\n$/, '')) + '</pre>'; return; }
+      out += esc(p)
+        .replace(/^#{1,6} +(.+)$/gm, '<b class="h">$1</b>')
+        .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+        .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:]|$)/g, '$1<b>$2</b>')
+        .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:]|$)/g, '$1<i>$2</i>')
+        .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+        .replace(/^\s*[-*] +/gm, '• ')
+        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+    });
+    return out;
+  }
+  function renderChat() {
+    $('#title').textContent = '🤖 Ask anything';
+    $('#daybar').hidden = true;
+    var log = chat.length ? chat.map(function (m, i) {
+      return '<div class="msg ' + (m.role === 'user' ? 'me' : 'bot' + (m.error ? ' err' : '')) + '"><div class="txt">' + (m.role === 'user' ? esc(m.content) : mdHtml(m.content)) + '</div>' +
+        (m.role !== 'user' && !m.error ? '<div class="meta">' + esc(m.model || '') + ' <button class="link" data-copy-msg="' + i + '">📋 Copy</button></div>' : '') + '</div>';
+    }).join('') : '<div class="chat-empty"><p>Ask me anything: ideas, explanations, captions, translations, study tips…</p><div class="chips">' +
+      IDEAS.map(function (q) { return '<button class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div></div>';
+    if (chatBusy) log += '<div class="msg bot"><div class="txt typing"><span></span><span></span><span></span></div></div>';
+    var keep = $('#chatInput') ? $('#chatInput').value : '';
+    $('#list').innerHTML = '<section class="chat"><div class="chat-log" id="chatLog">' + log + '</div>' +
+      '<div class="chat-in"><textarea id="chatInput" rows="2" placeholder="Ask anything… (Enter to send, Shift+Enter for a new line)"></textarea>' +
+      '<button class="btn primary" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send ➤</button></div>' +
+      '<div class="chat-foot"><span class="muted">' + esc(window.SLA_AI.describe().split('.')[0]) + '. Chats are saved in this browser.</span><button class="btn ghost small" id="chatNew">🗑️ New chat</button></div></section>';
+    $('#chatInput').value = keep;
+    var el = $('#chatLog'); el.scrollTop = el.scrollHeight;
+    if (!chatBusy) $('#chatInput').focus();
+  }
+  function sendChat() {
+    var q = $('#chatInput').value.trim();
+    if (!q || chatBusy) return;
+    $('#chatInput').value = '';
+    chat.push({ role: 'user', content: q });
+    chatBusy = true; store.set('chat', chat); renderChat();
+    var history = chat.filter(function (m) { return !m.error; }).map(function (m) { return { role: m.role, content: m.content }; });
+    window.SLA_AI.ask(history).then(function (r) {
+      chat.push({ role: 'assistant', content: r.text, model: r.model });
+    }).catch(function (err) {
+      chat.push({ role: 'assistant', content: '❌ ' + err.message, error: true });
+    }).then(function () {
+      chatBusy = false; store.set('chat', chat);
+      if (state.group === 'chat') renderChat();
+    });
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button, [data-close]'); if (!b) return;
@@ -376,6 +434,8 @@
     if (b.dataset.day) { state.day = +b.dataset.day; store.set('day', state.day); renderAll(); return; }
     if (b.dataset.ins) { var ta = $('#edText'), p = ta.selectionStart; ta.setRangeText(b.dataset.ins, p, ta.selectionEnd, 'end'); ta.focus(); edPreview(); return; }
     if (b.dataset.ai) { runAI(b.dataset.ai); return; }
+    if (b.dataset.ask) { $('#chatInput').value = b.dataset.ask; sendChat(); return; }
+    if (b.dataset.copyMsg != null) { copyText(chat[+b.dataset.copyMsg].content).then(function () { toast('Copied ✔'); }); return; }
     var card = b.closest('.card');
     if (card && b.dataset.act) {
       var t = findT(card.dataset.id), f = fill(t, t.text);
@@ -419,6 +479,8 @@
         a.download = 'sla-whatsapp-templates-backup.json'; a.click(); toast('Backup saved (Zoom details left out)');
         break;
       case 'importB': $('#importFile').click(); break;
+      case 'chatSend': e.preventDefault(); sendChat(); break;
+      case 'chatNew': if (!chat.length || confirm('Start a new chat? This one will be cleared.')) { chat = []; store.set('chat', chat); renderChat(); } break;
       case 'resetSent': sent = {}; store.set('sent', sent); renderAll(); toast('All "Sent" ticks cleared'); break;
     }
   });
@@ -447,12 +509,17 @@
       e.target.value = '';
     }
   });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModals(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeModals();
+    if (e.target.id === 'chatInput' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
+  });
 
   /* ---------- start ---------- */
   if (!state.day) state.day = guessToday() || 1;
   var today = guessToday();
   if (today && !store.get('group', null)) state.group = 'day' + today;
+  var hashG = location.hash.slice(1);
+  if (window.SLA_GROUPS.some(function (g) { return g.id === hashG; })) state.group = hashG;  // e.g. …/#chat
   renderDetails();
   renderAll();
 

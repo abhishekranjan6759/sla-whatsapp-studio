@@ -5,7 +5,7 @@
    Secrets (wrangler secret put NAME):  NVIDIA_API_KEY, OPENROUTER_API_KEY (optional), STUDIO_PASSWORD
    Vars (wrangler.toml):                ALLOWED_ORIGINS, NVIDIA_MODEL, NVIDIA_BACKUP_MODELS, OPENROUTER_MODEL */
 
-const MAX_CHARS = 12000;
+const MAX_CHARS = 14000;
 
 export default {
   async fetch(req, env) {
@@ -30,7 +30,7 @@ export default {
     let body;
     try { body = await req.json(); } catch (e) { return json(400, { error: 'Bad request' }); }
     const messages = (Array.isArray(body.messages) ? body.messages : [])
-      .filter((m) => m && (m.role === 'system' || m.role === 'user') && typeof m.content === 'string');
+      .filter((m) => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
     if (!messages.length) return json(400, { error: 'No message' });
     if (messages.reduce((n, m) => n + m.content.length, 0) > MAX_CHARS) return json(413, { error: 'Text too long. Shorten it.' });
 

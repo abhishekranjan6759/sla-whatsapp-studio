@@ -52,8 +52,24 @@
   function clean(t) { return String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^```[a-z]*\n?|```$/g, '').trim(); }
 
   function chat(userPrompt) {
+    return send([{ role: 'system', content: SYSTEM }, { role: 'user', content: userPrompt }]);
+  }
+
+  // free chat ("Ask anything"): history = [{role:'user'|'assistant', content}]
+  var CHAT_SYSTEM = 'You are a helpful, friendly assistant. Answer any question clearly and correctly. Use short paragraphs, ' +
+    'bullet points and **bold** where it helps. Reply in the language the user writes in (English, Hindi or Hinglish). If you are not sure, say so.';
+  function ask(history) {
+    var keep = [], n = 0;
+    for (var i = history.length - 1; i >= 0; i--) {   // newest first, up to ~10k characters
+      n += history[i].content.length;
+      if (n > 10000 && keep.length) break;
+      keep.unshift({ role: history[i].role, content: history[i].content.slice(-10000) });
+    }
+    return send([{ role: 'system', content: CHAT_SYSTEM }].concat(keep));
+  }
+
+  function send(messages) {
     var c = config();
-    var messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: userPrompt }];
     if (c.provider === 'openrouter-browser') {
       if (!c.orKey) return Promise.reject(new Error('Paste your OpenRouter key in AI settings first.'));
       return fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -102,5 +118,5 @@
     return 'Using ' + name + '. Only the template text is sent, never your Zoom or recording details.';
   }
 
-  window.SLA_AI = { config: config, save: save, chat: chat, prompt: prompt, health: health, describe: describe };
+  window.SLA_AI = { config: config, save: save, chat: chat, ask: ask, prompt: prompt, health: health, describe: describe };
 })();

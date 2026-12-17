@@ -6,6 +6,7 @@
    at    : minutes from class start (-240 = 4 hours before; "09:00" = fixed clock time)  */
 
 window.SLA_GROUPS = [
+  { id: 'chat', name: 'Ask anything (AI chat)', icon: '🤖', virtual: true },
   { id: 'greetings', name: 'Greetings & welcome', icon: '👋' },
   { id: 'countdown', name: 'Before Day 1', icon: '⏳' },
   { id: 'day1', name: 'Day 1', icon: '1️⃣' },
