@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SLA WhatsApp Studio</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="favicon.svg" alt=""><div><b>SLA WhatsApp Studio</b><small>Fill · copy · paste in WhatsApp</small></div></div>
+  <input id="search" type="search" placeholder="Search all messages…">
+  <nav class="actions">
+    <button class="btn" id="newT">＋ New template</button>
+    <button class="btn" id="aiNew">✨ Write with AI</button>
+    <button class="btn ghost" id="aiCfg" title="AI settings">⚙️ AI</button>
+    <button class="btn ghost" id="exportB" title="Download a backup of your templates">⬇️ Backup</button>
+    <button class="btn ghost" id="importB" title="Load a backup">⬆️ Load</button>
+    <input type="file" id="importFile" accept=".json" hidden>
+  </nav>
+</header>
+
+<div class="layout">
+  <aside>
+    <div id="groups"></div>
+    <button class="btn ghost small" id="resetSent">Clear all "Sent" ticks</button>
+  </aside>
+  <main>
+    <section id="details" aria-label="Class details"></section>
+    <h2 id="title"></h2>
+    <div id="daybar" class="daybar"></div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<!-- editor -->
+<div class="modal" id="editor" hidden>
+  <div class="box">
+    <header><h3 id="edHead">Edit</h3><button class="x" aria-label="Close">✕</button></header>
+    <div class="edgrid">
+      <div>
+        <label class="f"><span>Title</span><input id="edTitle"></label>
+        <div class="row3">
+          <label class="f"><span>Group</span><select id="edGroup"></select></label>
+          <label class="f"><span>Day</span><select id="edDay"><option value="">None</option><option value="0">Today (chosen day)</option><option value="1">Day 1</option><option value="2">Day 2</option><option value="3">Day 3</option></select></label>
+          <label class="f"><span>Send at</span><input id="edAt" placeholder="-60 or 09:00"></label>
+        </div>
+        <label class="f"><span>Message (WhatsApp: *bold* _italic_ ~strike~)</span><textarea id="edText" rows="16"></textarea></label>
+        <p class="muted">Click to insert a placeholder:</p>
+        <div id="edChips" class="chips"></div>
+      </div>
+      <div><p class="muted">Preview</p><div class="bubble" id="edPrev"></div></div>
+    </div>
+    <footer>
+      <button class="btn danger" id="edDelete" hidden>Delete</button>
+      <button class="btn ghost" id="edReset" hidden>Back to original</button>
+      <span class="grow"></span>
+      <button class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary" id="edSave">Save</button>
+    </footer>
+  </div>
+</div>
+
+<!-- AI -->
+<div class="modal" id="ai" hidden>
+  <div class="box">
+    <header><h3 id="aiHead">AI</h3><button class="x" aria-label="Close">✕</button></header>
+    <p class="muted" id="aiStatus"></p>
+    <div id="aiBriefWrap"><label class="f"><span>What is the message for?</span><textarea id="aiBrief" rows="3" placeholder="e.g. Day 2 reminder for parents of young children, friendly, short"></textarea></label>
+      <button class="btn primary" data-ai="new">✨ Write it</button></div>
+    <div id="aiSrcWrap"><label class="f"><span>Template (placeholders are kept)</span><textarea id="aiSrc" rows="6"></textarea></label></div>
+    <div id="aiActions" class="chips">
+      <button class="btn" data-ai="rewrite">🔁 Rewrite</button>
+      <button class="btn" data-ai="shorter">✂️ Shorter</button>
+      <button class="btn" data-ai="friendly">💛 Warmer</button>
+      <button class="btn" data-ai="grammar">✔️ Fix grammar</button>
+      <button class="btn" data-ai="hindi">🇮🇳 Hindi</button>
+      <button class="btn" data-ai="hinglish">🔤 Hinglish</button>
+      <button class="btn" data-ai="english">🇬🇧 English</button>
+      <button class="btn" data-ai="bilingual">🌐 Hindi + English</button>
+      <button class="btn" data-ai="custom">💬 Do my instruction</button>
+    </div>
+    <label class="f"><span>Extra instruction (optional)</span><input id="aiCustom" placeholder="e.g. mention that the class is in Hindi + English"></label>
+    <label class="f"><span>Result (you can edit it)</span><textarea id="aiOut" rows="10"></textarea></label>
+    <footer>
+      <span class="grow"></span>
+      <button class="btn" id="aiCopy">📋 Copy filled</button>
+      <button class="btn" id="aiSaveNew">＋ Save as new template</button>
+      <button class="btn primary" id="aiUse">Use in this template…</button>
+    </footer>
+  </div>
+</div>
+
+<!-- AI settings -->
+<div class="modal" id="aiSettings" hidden>
+  <div class="box narrow">
+    <header><h3>⚙️ AI settings</h3><button class="x" aria-label="Close">✕</button></header>
+    <label class="f"><span>AI service</span>
+      <select id="cfgProvider">
+        <option value="nvidia">NVIDIA (free) · needs start.bat running</option>
+        <option value="openrouter">OpenRouter · key in .env, needs start.bat running</option>
+        <option value="openrouter-browser">OpenRouter · key saved in this browser</option>
+      </select></label>
+    <label class="f"><span>Local proxy address</span><input id="cfgProxy"></label>
+    <label class="f"><span>NVIDIA model (empty = from .env, with backups)</span><input id="cfgNvModel" placeholder="nvidia/nemotron-3-ultra-550b-a55b"></label>
+    <label class="f"><span>OpenRouter model</span><input id="cfgOrModel" placeholder="openrouter/auto"></label>
+    <label class="f"><span>OpenRouter key (only for "key saved in this browser")</span><input id="cfgKey" type="password" autocomplete="off" placeholder="sk-or-…"></label>
+    <p class="muted" id="cfgHealth"></p>
+    <p class="muted">Your keys never go into GitHub. Zoom links and passcodes are never sent to the AI.</p>
+    <footer><span class="grow"></span><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="cfgSave">Save</button></footer>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="templates.js"></script>
+<script src="ai.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
