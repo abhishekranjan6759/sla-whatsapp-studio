@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var KEY = 'sla_ai';
-  var ONLINE_URL = 'https://sla-whatsapp-ai.WORKERS_SUBDOMAIN.workers.dev';  // Cloudflare Worker (worker/worker.js)
+  var ONLINE_URL = 'https://sla-whatsapp-ai.superlearneracademy.workers.dev';  // Cloudflare Worker (worker/worker.js)
   var LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol.indexOf('http') === 0;
   var DEF = { provider: LOCAL ? 'nvidia' : 'online-nvidia', proxy: '', online: ONLINE_URL, pass: '', orKey: '', orModel: 'openrouter/auto', nvModel: '' };
 

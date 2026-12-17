@@ -11,6 +11,9 @@ Plain HTML, CSS and JavaScript. No build step, no login.
 
 ## Start
 
+- **Online (works anywhere, with AI):** https://abhishekranjan6759.github.io/sla-whatsapp-studio/
+  First time: ⚙️ AI → enter the app password (it is in `.env` on the main PC as STUDIO_PASSWORD).
+
 - **With AI (NVIDIA / OpenRouter):** double-click `start.bat` (runs `py proxy.py`). It opens http://127.0.0.1:8787
 - **Without AI:** open `index.html` in the browser.
 
@@ -36,6 +39,19 @@ Messages over 1024 characters are flagged: WhatsApp cuts image captions there.
 
 - **NVIDIA (free):** if `..\SLA_Local_AI\.env` has `SLA_NVIDIA_API_KEY`, it just works. Or copy `.env.example` to `.env` and set `NVIDIA_API_KEY`.
 - **OpenRouter:** set `OPENROUTER_API_KEY` in `.env`, or choose *OpenRouter · key saved in this browser* in ⚙️ AI and paste a key.
+
+## Online AI (Cloudflare Worker)
+
+`worker/worker.js` runs at https://sla-whatsapp-ai.superlearneracademy.workers.dev and holds the keys as Cloudflare secrets.
+It answers only the GitHub Pages page and localhost, and every call needs the app password.
+
+```
+cd worker
+npx wrangler deploy                                  # after changing worker.js
+npx wrangler secret put NVIDIA_API_KEY               # change the NVIDIA key
+npx wrangler secret put OPENROUTER_API_KEY           # optional: enable OpenRouter online
+npx wrangler secret put STUDIO_PASSWORD              # change the app password
+```
 
 ## Files
 
