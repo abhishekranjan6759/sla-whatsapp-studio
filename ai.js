@@ -62,7 +62,7 @@
     'write the line "Filename: name.ext" and then the COMPLETE file content in ONE fenced code block with the right language (```csv, ```html, ```python …). ' +
     'Always close the code block with ```. The app shows a Download button on that block. For Excel/spreadsheet requests use CSV and wrap EVERY field in double quotes. For tables in normal answers use markdown tables.';
   // history items: { role, content, images?: [dataUrl] }. Only the latest message with images sends them again.
-  function ask(history) {
+  function ask(history, choice) {
     var lastImg = -1;
     history.forEach(function (m, i) { if (m.images && m.images.length) lastImg = i; });
     var keep = [], n = 0;
@@ -76,17 +76,18 @@
       } else if (m.images && m.images.length) content = (content ? content + '\n' : '') + '[image shared earlier]';
       keep.unshift({ role: m.role, content: content });
     }
-    return send([{ role: 'system', content: CHAT_SYSTEM }].concat(keep));
+    return send([{ role: 'system', content: CHAT_SYSTEM }].concat(keep), choice);
   }
 
-  function send(messages) {
-    var c = config();
+  // choice: '' / 'auto' = AI settings; 'nvidia:<model>' or 'openrouter:<model>' = this model for this chat
+  function send(messages, choice) {
+    var c = config(), pick = /^(nvidia|openrouter):(.+)$/.exec(choice || '');
     if (c.provider === 'openrouter-browser') {
       if (!c.orKey) return Promise.reject(new Error('Paste your OpenRouter key in AI settings first.'));
       return fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + c.orKey, 'X-Title': 'SLA WhatsApp Studio' },
-        body: JSON.stringify({ model: c.orModel || 'openrouter/auto', messages: messages, temperature: 0.7, max_tokens: 2000 })
+        body: JSON.stringify({ model: (pick && pick[1] === 'openrouter' ? pick[2] : c.orModel) || 'openrouter/auto', messages: messages, temperature: 0.7, max_tokens: 2000 })
       }).then(function (r) {
         return r.json().then(function (d) {
           if (!r.ok) throw new Error('OpenRouter: ' + ((d.error && d.error.message) || r.status));
@@ -99,6 +100,7 @@
     var online = c.provider.indexOf('online-') === 0;
     var provider = /openrouter$/.test(c.provider) ? 'openrouter' : 'nvidia';
     var model = provider === 'openrouter' ? c.orModel : c.nvModel;
+    if (pick) { provider = pick[1]; model = pick[2]; }
     if (online && !c.pass) return Promise.reject(new Error('Enter the app password in ⚙️ AI first.'));
     var headers = { 'Content-Type': 'application/json' };
     if (online) headers['X-Studio-Key'] = c.pass;
@@ -123,11 +125,19 @@
     return fetch((c.provider.indexOf('online-') === 0 ? c.online : c.proxy).replace(/\/$/, '') + '/api/health').then(function (r) { return r.json(); }).catch(function () { return null; });
   }
 
+  function models() {
+    var c = config(), online = c.provider.indexOf('online-') === 0;
+    if (c.provider === 'openrouter-browser') return Promise.resolve({ nvidia: [], openrouter: [c.orModel || 'openrouter/auto'] });
+    var h = {}; if (online) h['X-Studio-Key'] = c.pass;
+    return fetch((online ? c.online : c.proxy).replace(/\/$/, '') + '/api/models', { headers: h })
+      .then(function (r) { return r.json(); }).then(function (d) { if (d.error) throw new Error(d.error); return d; });
+  }
+
   function describe() {
     var c = config();
     var name = { 'online-nvidia': 'NVIDIA (free, online)', 'online-openrouter': 'OpenRouter (online)', nvidia: 'NVIDIA (free, via local proxy)', openrouter: 'OpenRouter (via local proxy)', 'openrouter-browser': 'OpenRouter (key in this browser)' }[c.provider];
     return 'Using ' + name + '. Only the template text is sent, never your Zoom or recording details.';
   }
 
-  window.SLA_AI = { config: config, save: save, chat: chat, ask: ask, prompt: prompt, health: health, describe: describe };
+  window.SLA_AI = { config: config, save: save, chat: chat, ask: ask, models: models, prompt: prompt, health: health, describe: describe };
 })();

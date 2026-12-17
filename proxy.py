@@ -87,19 +87,35 @@ def ask(provider, model, messages):
         raise RuntimeError("No NVIDIA key found (.env NVIDIA_API_KEY, or SLA_Local_AI .env).")
     errors = []
     vision = any(isinstance(m.get("content"), list) and any(p.get("type") == "image_url" for p in m["content"]) for m in messages)
-    order = s["nv_vision"] if vision else ([model] if model else []) + [x for x in s["nv_models"] if x != model]
+    order = ([model] if model else []) + [x for x in (s["nv_vision"] if vision else s["nv_models"]) if x != model]
     for m in order:
         body = {"model": m, "messages": messages, "temperature": 0.7, "top_p": 0.9, "max_tokens": 2000}
         if "nemotron" in m:
             body["chat_template_kwargs"] = {"enable_thinking": False}
         try:
-            text = answer_text(post_json(s["nv_url"] + "/chat/completions", s["nv_key"], body))
+            text = answer_text(post_json(s["nv_url"] + "/chat/completions", s["nv_key"], body, timeout=40 if m == model else 120))  # picked model: 40 s, then defaults
             if text:
                 return text, "NVIDIA · " + m
             errors.append(m + ": empty answer")
         except RuntimeError as e:  # busy model -> try the next one
             errors.append(m + ": " + str(e)[:80])
     raise RuntimeError("All NVIDIA models failed. " + " | ".join(errors))
+
+
+SKIP = ("embed", "guard", "safety", "clip", "detector", "retriever", "pii", "translate", "calibration", "decider", "decision", "reason2", "gemma-3")
+VISION = re.compile(r"(-vl-|omni|kimi|vision)")
+
+
+def model_list():
+    s = settings()
+    out = {"nvidia": [], "main": s["nv_models"][0], "vision": s["nv_vision"][0],
+           "openrouter": [s["or_model"]] if s["or_key"] else []}
+    if s["nv_key"]:
+        req = urllib.request.Request(s["nv_url"] + "/models", headers={"Authorization": "Bearer " + s["nv_key"]})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            ids = sorted(m["id"] for m in json.loads(r.read().decode("utf-8"))["data"])
+        out["nvidia"] = [{"id": i, "vision": bool(VISION.search(i))} for i in ids if not any(w in i.lower() for w in SKIP)]
+    return out
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -135,6 +151,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             s = settings()
             return self._json(200, {"ok": True, "nvidia": bool(s["nv_key"]), "openrouter": bool(s["or_key"])})
+        if path == "/api/models":
+            if not self._origin_ok():
+                return self._json(403, {"error": "Not allowed"})
+            try:
+                return self._json(200, model_list())
+            except Exception as e:
+                return self._json(502, {"error": str(e)[:200]})
         name = path.lstrip("/") or "index.html"
         if name not in STATIC:  # serve only the app files, never .env or anything else
             return self.send_error(404)

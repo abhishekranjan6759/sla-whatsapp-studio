@@ -373,6 +373,32 @@
 
   /* ---------- Ask anything (AI chat) ---------- */
   var chat = store.get('chat', []), chatBusy = false;
+  var chatModel = store.get('chatModel', 'auto'), modelInfo = null, modelErr = '';
+  function nice(id) { return id.split('/').pop().replace(/-/g, ' '); }
+  function loadModels(force) {
+    if (modelInfo && !force) return;
+    modelInfo = { loading: true };
+    window.SLA_AI.models().then(function (d) { modelInfo = d; modelErr = ''; })
+      .catch(function (e) { modelInfo = null; modelErr = e.message; })
+      .then(function () { if (state.group === 'chat') renderModelPick(); });
+  }
+  function modelOptions() {
+    var opts = '<option value="auto">⚡ Auto (best model; picture model when you add an image)</option>', d = modelInfo || {};
+    if (d.nvidia && d.nvidia.length) {
+      opts += '<optgroup label="NVIDIA (free)">' + d.nvidia.map(function (m) {
+        var v = 'nvidia:' + m.id;
+        return '<option value="' + esc(v) + '">' + (m.vision ? '👁 ' : '') + esc(nice(m.id)) + (m.id === d.main ? ' (default)' : m.id === d.vision ? ' (default for images)' : '') + '</option>';
+      }).join('') + '</optgroup>';
+    }
+    if (d.openrouter && d.openrouter.length) opts += '<optgroup label="OpenRouter">' + d.openrouter.map(function (id) { return '<option value="openrouter:' + esc(id) + '">' + esc(id) + '</option>'; }).join('') + '</optgroup>';
+    if (chatModel !== 'auto' && opts.indexOf('value="' + esc(chatModel) + '"') < 0) opts += '<option value="' + esc(chatModel) + '">' + esc(nice(chatModel.split(':').slice(1).join(':'))) + '</option>';
+    return opts;
+  }
+  function renderModelPick() {
+    var el = $('#chatModel'); if (!el) return;
+    el.innerHTML = modelOptions(); el.value = chatModel;
+    $('#modelNote').textContent = modelInfo && modelInfo.loading ? 'Loading models…' : modelErr ? '⚠️ ' + modelErr : '👁 = can read images';
+  }
   var pending = [];      // images waiting to be sent: { full, thumb }
   var fullImgs = {};     // chat index -> full-size images (memory only; the chat history keeps small thumbnails)
   function shrink(file, max, q) {
@@ -503,8 +529,10 @@
       '<div class="chat-in"><button class="btn attach" id="chatAttach" title="Attach image (or paste with Ctrl+V)">📎</button><input type="file" id="chatFile" accept="image/*" multiple hidden>' +
       '<textarea id="chatInput" rows="2" placeholder="Ask anything… (Enter to send, Shift+Enter for a new line, Ctrl+V to paste an image)"></textarea>' +
       '<button class="btn primary" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send ➤</button></div>' +
-      '<div class="chat-foot"><span class="muted">' + esc(window.SLA_AI.describe().split('.')[0]) + '. Chats are saved in this browser.</span><button class="btn ghost small" id="chatNew">🗑️ New chat</button></div></section>';
+      '<div class="chat-foot"><label class="modelpick">🧠 Model <select id="chatModel"></select></label><button class="link" id="modelReload" title="Reload model list">↻</button>' +
+      '<span class="muted" id="modelNote"></span><span class="grow"></span><button class="btn ghost small" id="chatNew">🗑️ New chat</button></div></section>';
     $('#chatInput').value = keep;
+    renderModelPick(); loadModels();
     var el = $('#chatLog'); el.scrollTop = el.scrollHeight;
     if (!chatBusy) $('#chatInput').focus();
   }
@@ -527,7 +555,7 @@
       if (m.images && m.images.length) h.images = fullImgs[i] || m.images;
       history.push(h);
     });
-    window.SLA_AI.ask(history).then(function (r) {
+    window.SLA_AI.ask(history, chatModel).then(function (r) {
       chat.push({ role: 'assistant', content: r.text, model: r.model });
     }).catch(function (err) {
       chat.push({ role: 'assistant', content: '❌ ' + err.message, error: true });
@@ -588,7 +616,7 @@
       case 'aiCopy': var o = $('#aiOut').value; if (o) copyText(fill(aiFor || {}, o).text).then(function () { toast('Copied ✔'); }); break;
       case 'cfgSave':
         window.SLA_AI.save({ provider: $('#cfgProvider').value, proxy: $('#cfgProxy').value.trim(), online: $('#cfgOnline').value.trim(), pass: $('#cfgPass').value, orKey: $('#cfgKey').value.trim(), orModel: $('#cfgOrModel').value.trim(), nvModel: $('#cfgNvModel').value.trim() });
-        closeModals(); toast('AI settings saved');
+        modelInfo = null; closeModals(); toast('AI settings saved'); if (state.group === 'chat') renderChat();
         break;
       case 'exportB':
         var data = { app: 'sla-whatsapp-studio', v: 1, overrides: overrides, custom: custom, settings: {} };
@@ -599,6 +627,7 @@
       case 'importB': $('#importFile').click(); break;
       case 'chatSend': e.preventDefault(); sendChat(); break;
       case 'chatNew': if (!chat.length || confirm('Start a new chat? This one will be cleared.')) { chat = []; fullImgs = {}; pending = []; store.set('chat', chat); renderChat(); } break;
+      case 'modelReload': loadModels(true); renderModelPick(); break;
       case 'chatAttach': $('#chatFile').click(); break;
       case 'resetSent': sent = {}; store.set('sent', sent); renderAll(); toast('All "Sent" ticks cleared'); break;
     }
@@ -615,6 +644,7 @@
     if (e.target.id === 'edText' || e.target.id === 'edDay') edPreview();
   });
   document.addEventListener('change', function (e) {
+    if (e.target.id === 'chatModel') { chatModel = e.target.value; store.set('chatModel', chatModel); toast('Model: ' + (chatModel === 'auto' ? 'Auto' : nice(chatModel))); return; }
     if (e.target.id === 'chatFile') { addImages(e.target.files); e.target.value = ''; return; }
     if (e.target.dataset.sent) { if (e.target.checked) sent[e.target.dataset.sent] = Date.now(); else delete sent[e.target.dataset.sent]; store.set('sent', sent); renderList(); }
     if (e.target.id === 'importFile' && e.target.files[0]) {
