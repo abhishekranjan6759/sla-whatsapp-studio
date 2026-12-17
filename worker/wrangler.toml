@@ -1,0 +1,13 @@
+name = "sla-whatsapp-ai"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://abhishekranjan6759.github.io,http://127.0.0.1:8787,http://localhost:8787"
+NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+NVIDIA_BACKUP_MODELS = "nvidia/nemotron-3.5-lightning-30b-a3b,moonshotai/kimi-k3.1-pro"
+OPENROUTER_MODEL = "openrouter/auto"
+
+# Secrets (never in this file): NVIDIA_API_KEY, OPENROUTER_API_KEY, STUDIO_PASSWORD
+# Set with:  npx wrangler secret put NVIDIA_API_KEY

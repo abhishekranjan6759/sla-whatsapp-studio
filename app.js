@@ -358,11 +358,13 @@
   function openAISettings() {
     var c = window.SLA_AI.config();
     $('#cfgProvider').value = c.provider; $('#cfgProxy').value = c.proxy; $('#cfgKey').value = c.orKey;
+    $('#cfgPass').value = c.pass; $('#cfgOnline').value = c.online;
     $('#cfgOrModel').value = c.orModel; $('#cfgNvModel').value = c.nvModel;
     openModal('#aiSettings');
     window.SLA_AI.health().then(function (h) {
-      $('#cfgHealth').textContent = h ? 'Local proxy found · NVIDIA key: ' + (h.nvidia ? 'yes' : 'no') + ' · OpenRouter key: ' + (h.openrouter ? 'yes' : 'no')
-        : 'Local proxy not running (start it with start.bat to use NVIDIA). OpenRouter with your key works without it.';
+      var online = c.provider.indexOf('online-') === 0;
+      $('#cfgHealth').textContent = h ? (online ? 'Online AI found' : 'Local proxy found') + ' · NVIDIA key: ' + (h.nvidia ? 'yes' : 'no') + ' · OpenRouter key: ' + (h.openrouter ? 'yes' : 'no')
+        : (online ? 'Online AI not reachable. Check the address.' : 'Local proxy not running (start it with start.bat). The online options work without it.');
     });
   }
 
@@ -407,7 +409,7 @@
         break;
       case 'aiCopy': var o = $('#aiOut').value; if (o) copyText(fill(aiFor || {}, o).text).then(function () { toast('Copied ✔'); }); break;
       case 'cfgSave':
-        window.SLA_AI.save({ provider: $('#cfgProvider').value, proxy: $('#cfgProxy').value.trim(), orKey: $('#cfgKey').value.trim(), orModel: $('#cfgOrModel').value.trim(), nvModel: $('#cfgNvModel').value.trim() });
+        window.SLA_AI.save({ provider: $('#cfgProvider').value, proxy: $('#cfgProxy').value.trim(), online: $('#cfgOnline').value.trim(), pass: $('#cfgPass').value, orKey: $('#cfgKey').value.trim(), orModel: $('#cfgOrModel').value.trim(), nvModel: $('#cfgNvModel').value.trim() });
         closeModals(); toast('AI settings saved');
         break;
       case 'exportB':

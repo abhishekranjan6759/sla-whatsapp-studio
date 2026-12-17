@@ -99,10 +99,14 @@
     <header><h3>⚙️ AI settings</h3><button class="x" aria-label="Close">✕</button></header>
     <label class="f"><span>AI service</span>
       <select id="cfgProvider">
+        <option value="online-nvidia">NVIDIA (free) · online, works anywhere</option>
+        <option value="online-openrouter">OpenRouter · online (if its key is set on the server)</option>
         <option value="nvidia">NVIDIA (free) · needs start.bat running</option>
         <option value="openrouter">OpenRouter · key in .env, needs start.bat running</option>
         <option value="openrouter-browser">OpenRouter · key saved in this browser</option>
       </select></label>
+    <label class="f"><span>App password (for online AI, saved in this browser)</span><input id="cfgPass" type="password" autocomplete="off"></label>
+    <label class="f"><span>Online AI address</span><input id="cfgOnline"></label>
     <label class="f"><span>Local proxy address</span><input id="cfgProxy"></label>
     <label class="f"><span>NVIDIA model (empty = from .env, with backups)</span><input id="cfgNvModel" placeholder="nvidia/nemotron-3-ultra-550b-a55b"></label>
     <label class="f"><span>OpenRouter model</span><input id="cfgOrModel" placeholder="openrouter/auto"></label>

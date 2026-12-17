@@ -5,12 +5,15 @@
 (function () {
   'use strict';
   var KEY = 'sla_ai';
-  var DEF = { provider: 'nvidia', proxy: '', orKey: '', orModel: 'openrouter/auto', nvModel: '' };
+  var ONLINE_URL = 'https://sla-whatsapp-ai.WORKERS_SUBDOMAIN.workers.dev';  // Cloudflare Worker (worker/worker.js)
+  var LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol.indexOf('http') === 0;
+  var DEF = { provider: LOCAL ? 'nvidia' : 'online-nvidia', proxy: '', online: ONLINE_URL, pass: '', orKey: '', orModel: 'openrouter/auto', nvModel: '' };
 
   function config() {
     var c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     c = Object.assign({}, DEF, c);
-    if (!c.proxy) c.proxy = location.protocol.indexOf('http') === 0 && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'http://127.0.0.1:8787';
+    if (!c.proxy) c.proxy = LOCAL ? location.origin : 'http://127.0.0.1:8787';
+    if (!c.online) c.online = ONLINE_URL;
     return c;
   }
   function save(c) { localStorage.setItem(KEY, JSON.stringify(c)); }
@@ -66,13 +69,18 @@
         });
       });
     }
-    var provider = c.provider === 'openrouter' ? 'openrouter' : 'nvidia';
+    var online = c.provider.indexOf('online-') === 0;
+    var provider = /openrouter$/.test(c.provider) ? 'openrouter' : 'nvidia';
     var model = provider === 'openrouter' ? c.orModel : c.nvModel;
-    return fetch(c.proxy.replace(/\/$/, '') + '/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+    if (online && !c.pass) return Promise.reject(new Error('Enter the app password in ⚙️ AI first.'));
+    var headers = { 'Content-Type': 'application/json' };
+    if (online) headers['X-Studio-Key'] = c.pass;
+    return fetch((online ? c.online : c.proxy).replace(/\/$/, '') + '/api/chat', {
+      method: 'POST', headers: headers,
       body: JSON.stringify({ provider: provider, model: model || '', messages: messages })
     }).catch(function () {
-      throw new Error('Local AI proxy is not running. Double-click start.bat (or run: py proxy.py), then try again.');
+      throw new Error(online ? 'Could not reach the online AI. Check your internet, or the address in ⚙️ AI.'
+        : 'Local AI proxy is not running. Double-click start.bat (or run: py proxy.py), then try again.');
     }).then(function (r) {
       return r.json().then(function (d) {
         if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
@@ -85,12 +93,12 @@
 
   function health() {
     var c = config();
-    return fetch(c.proxy.replace(/\/$/, '') + '/api/health').then(function (r) { return r.json(); }).catch(function () { return null; });
+    return fetch((c.provider.indexOf('online-') === 0 ? c.online : c.proxy).replace(/\/$/, '') + '/api/health').then(function (r) { return r.json(); }).catch(function () { return null; });
   }
 
   function describe() {
     var c = config();
-    var name = { nvidia: 'NVIDIA (free, via local proxy)', openrouter: 'OpenRouter (via local proxy)', 'openrouter-browser': 'OpenRouter (key in this browser)' }[c.provider];
+    var name = { 'online-nvidia': 'NVIDIA (free, online)', 'online-openrouter': 'OpenRouter (online)', nvidia: 'NVIDIA (free, via local proxy)', openrouter: 'OpenRouter (via local proxy)', 'openrouter-browser': 'OpenRouter (key in this browser)' }[c.provider];
     return 'Using ' + name + '. Only the template text is sent, never your Zoom or recording details.';
   }
 
